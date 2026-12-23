@@ -3,7 +3,8 @@ const crypto = require('crypto');
 const express = require('express');
 const QRCode = require('qrcode');
 const { q, migrar } = require('./lib/db');
-const { componer, textoEnFoto } = require('./lib/compose');
+const { componer, textoEnFoto, usarMarco } = require('./lib/compose');
+const { importarMarco } = require('./lib/importar');
 const { revisarPendientes, pendientes, marcarEnviado, smtpListo, MODO } = require('./lib/mail');
 const AUT = require('./lib/autorizacion');
 
@@ -268,11 +269,45 @@ est.post('/correos-enviados', express.json(), async (req, res) => {
   res.json({ ok: true });
 });
 
+// Importar un marco desde una URL (exportación PNG de Canva). Se aplica a fotos verticales y horizontales.
+async function cargarMarcoGuardado() {
+  const { rows } = await q("SELECT nombre, datos FROM archivos WHERE nombre IN ('marco.png','marco.json')");
+  const png = rows.find((r) => r.nombre === 'marco.png');
+  const json = rows.find((r) => r.nombre === 'marco.json');
+  if (png && json) {
+    usarMarco(['vertical', 'horizontal'], png.datos, JSON.parse(json.datos.toString('utf8')));
+    return true;
+  }
+  return false;
+}
+est.post('/importar-marco', express.json(), async (req, res) => {
+  try {
+    const url = String(req.body.url || '');
+    if (!/^https:\/\//.test(url)) return res.status(400).json({ error: 'URL no válida' });
+    const r = await fetch(url);
+    if (!r.ok) return res.status(400).json({ error: 'No pude descargar el marco: ' + r.status });
+    const { png, cfg } = await importarMarco(Buffer.from(await r.arrayBuffer()));
+    await q("INSERT INTO archivos(nombre, datos) VALUES('marco.png',$1) ON CONFLICT(nombre) DO UPDATE SET datos=EXCLUDED.datos, actualizado=now()", [png]);
+    await q("INSERT INTO archivos(nombre, datos) VALUES('marco.json',$1) ON CONFLICT(nombre) DO UPDATE SET datos=EXCLUDED.datos, actualizado=now()", [Buffer.from(JSON.stringify(cfg))]);
+    await cargarMarcoGuardado();
+    res.json({ ok: true, foto: cfg.foto, texto: cfg.texto, kb: png.length >> 10 });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: e.message });
+  }
+});
+est.get('/marco-actual.png', async (req, res) => {
+  const { rows } = await q("SELECT datos FROM archivos WHERE nombre='marco.png'");
+  if (!rows[0]) return res.status(404).send('sin marco importado');
+  res.set('Content-Type', 'image/png').send(rows[0].datos);
+});
+
 app.use('/api/estacion', est);
 
 // ---------- arranque ----------
 (async () => {
   await migrar();
+  if (await cargarMarcoGuardado()) console.log('Usando marco importado desde la base de datos');
   setInterval(() => revisarPendientes(BASE_URL).catch((e) => console.error('[correo]', e.message)), 20000);
   app.listen(PORT, () => console.log(`Spot navideño IVB en ${BASE_URL} (puerto ${PORT}) · correo ${MODO === 'estacion' ? 'desde la Acer' : smtpListo ? 'activo' : 'SIMULADO'}`));
 })();
