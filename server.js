@@ -4,7 +4,7 @@ const express = require('express');
 const QRCode = require('qrcode');
 const { q, migrar } = require('./lib/db');
 const { componer, limpiarParaFuente } = require('./lib/compose');
-const { revisarPendientes, smtpListo } = require('./lib/mail');
+const { revisarPendientes, pendientes, marcarEnviado, smtpListo, MODO } = require('./lib/mail');
 const AUT = require('./lib/autorizacion');
 
 const PORT = process.env.PORT || 3000;
@@ -83,6 +83,7 @@ async function tocarActividad() {
 }
 
 let ultimaFotoSinFamilia = 0;
+let ultimoContactoCorreoAcer = 0;
 
 // ---------- páginas ----------
 app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'], maxAge: '5m' }));
@@ -177,7 +178,8 @@ est.get('/estado', async (req, res) => {
     foto_sin_familia: Date.now() - ultimaFotoSinFamilia < 15000,
     recientes: recientes.rows.map((r) => ({ mini: `/p/${r.token}.jpg?mini=1`, token: r.token, nombre: r.nombre, creada: r.creada })),
     totales: totales.rows[0],
-    correo_configurado: smtpListo,
+    correo_configurado: MODO === 'estacion' ? Date.now() - ultimoContactoCorreoAcer < 90000 : smtpListo,
+    correo_modo: MODO,
   });
 });
 
@@ -253,11 +255,24 @@ est.post('/vista-previa', express.raw({ type: ['image/jpeg', 'application/octet-
   res.set('Content-Type', 'image/jpeg').send(imagen);
 });
 
+// Cola de correos para el subidor de la Acer (Render gratis bloquea SMTP)
+est.get('/correos-pendientes', async (req, res) => {
+  ultimoContactoCorreoAcer = Date.now();
+  res.set('Cache-Control', 'no-store');
+  res.json(MODO === 'estacion' ? await pendientes(BASE_URL) : []);
+});
+est.post('/correos-enviados', express.json(), async (req, res) => {
+  const { id, n } = req.body || {};
+  if (!Number.isInteger(id) || !Number.isInteger(n)) return res.status(400).json({ error: 'datos' });
+  await marcarEnviado(id, n);
+  res.json({ ok: true });
+});
+
 app.use('/api/estacion', est);
 
 // ---------- arranque ----------
 (async () => {
   await migrar();
   setInterval(() => revisarPendientes(BASE_URL).catch((e) => console.error('[correo]', e.message)), 20000);
-  app.listen(PORT, () => console.log(`Spot navideño IVB en ${BASE_URL} (puerto ${PORT}) · correo ${smtpListo ? 'activo' : 'SIMULADO'}`));
+  app.listen(PORT, () => console.log(`Spot navideño IVB en ${BASE_URL} (puerto ${PORT}) · correo ${MODO === 'estacion' ? 'desde la Acer' : smtpListo ? 'activo' : 'SIMULADO'}`));
 })();
