@@ -1,0 +1,22 @@
+{
+  "nota": "Marco PROVISIONAL. Al cambiar marco.png, ajusta 'foto' (ventana donde va la foto) y 'texto' (caja del mensaje) en píxeles.",
+  "ancho": 1600,
+  "alto": 2000,
+  "foto": {
+    "x": 70,
+    "y": 70,
+    "w": 1460,
+    "h": 1560
+  },
+  "texto": {
+    "x": 110,
+    "y": 1665,
+    "w": 1380,
+    "h": 220,
+    "tamano_max": 92,
+    "tamano_min": 48,
+    "color": "#1A1A1A",
+    "max_lineas": 2
+  },
+  "calidad_jpg": 86
+}
