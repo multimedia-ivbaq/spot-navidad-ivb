@@ -222,7 +222,9 @@
     try { s = await api('/estado'); $('chipRed').textContent = '● En línea'; $('chipRed').className = 'chip ok'; }
     catch (e) { if (e.message !== 'clave') { $('chipRed').textContent = '● Sin conexión'; $('chipRed').className = 'chip mal'; } return; }
     $('chipTotales').textContent = s.totales.familias + ' familias · ' + s.totales.fotos + ' fotos';
-    $('chipCorreo').textContent = s.correo_configurado ? '✉️ Correo activo' : '✉️ Correo SIMULADO';
+    $('chipCorreo').textContent = s.correo_modo === 'estacion'
+      ? (s.correo_configurado ? '✉️ Correo activo (Acer)' : '✉️ Correo: abre el subidor')
+      : (s.correo_configurado ? '✉️ Correo activo' : '✉️ Correo SIMULADO');
     $('chipCorreo').className = 'chip ' + (s.correo_configurado ? 'ok' : 'mal');
     $('alertaSinFamilia').classList.toggle('oculto', !s.foto_sin_familia || !!s.activa);
 
