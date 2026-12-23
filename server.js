@@ -3,7 +3,7 @@ const crypto = require('crypto');
 const express = require('express');
 const QRCode = require('qrcode');
 const { q, migrar } = require('./lib/db');
-const { componer, limpiarParaFuente } = require('./lib/compose');
+const { componer, textoEnFoto } = require('./lib/compose');
 const { revisarPendientes, pendientes, marcarEnviado, smtpListo, MODO } = require('./lib/mail');
 const AUT = require('./lib/autorizacion');
 
@@ -171,7 +171,7 @@ est.get('/estado', async (req, res) => {
   res.json({
     activa: activa && {
       ...activa,
-      mensaje_en_foto: limpiarParaFuente(activa.mensaje),
+      mensaje_en_foto: textoEnFoto(activa.mensaje),
       alerta_mensaje: sospechoso(activa.mensaje),
     },
     expira_min: EXPIRA_MIN,
