@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Tu foto navideña · Iglesia Vertical Barranquilla</title>
+<meta name="theme-color" content="#F4EEE3">
+<link rel="stylesheet" href="/estilos.css">
+</head>
+<body>
+<main class="envoltura">
+  <p class="antetitulo">Navidad 2026 · Iglesia Vertical</p>
+  <h1>Tu foto navideña</h1>
+  <p class="lead">Llena estos datos mientras esperas tu turno. Tu foto te llegará a este celular y a tu correo.</p>
+
+  <div id="yaRegistrado" class="aviso oculto">
+    Ya registraste una familia en este celular.
+    <a id="verMiFoto" href="#"><b>Ver mi código y mis fotos →</b></a>
+  </div>
+
+  <ol class="pasos">
+    <li><b>1</b>Llena el formulario</li>
+    <li><b>2</b>Muestra tu código al fotógrafo</li>
+    <li><b>3</b>Tu foto aparece aquí</li>
+  </ol>
+
+  <form id="form" class="tarjeta" novalidate>
+    <div id="error" class="error" role="alert"></div>
+
+    <div class="grupo">
+      <label class="campo" for="nombre">Nombre de quien autoriza</label>
+      <input id="nombre" type="text" autocomplete="name" maxlength="80" required placeholder="Ej: Laura Martínez">
+      <p class="ayuda">Un adulto responsable de las personas que salen en la foto.</p>
+    </div>
+
+    <div class="grupo">
+      <label class="campo" for="correo">Correo electrónico</label>
+      <input id="correo" type="email" autocomplete="email" inputmode="email" maxlength="160" required placeholder="tucorreo@ejemplo.com">
+      <p class="ayuda">Te enviaremos ahí el enlace para descargar tu foto.</p>
+    </div>
+
+    <div class="grupo">
+      <label class="campo" for="mensaje">Mensaje para tu foto <span class="contador" id="contador">0/50</span></label>
+      <input id="mensaje" type="text" maxlength="50" placeholder="Ej: Feliz Navidad, familia Martínez">
+      <p class="ayuda">Opcional. Aparecerá impreso en el marco (los emojis no se imprimen).</p>
+    </div>
+
+    <label class="check">
+      <input id="aceptaT" type="checkbox" required>
+      <span>Autorizo la toma de la foto y el uso de mis datos para entregármela.
+        <details><summary>Leer autorización completa</summary><span id="textoT">Cargando…</span></details>
+      </span>
+    </label>
+
+    <label class="check">
+      <input id="aceptaR" type="checkbox">
+      <span>Autorizo que IVB publique la foto en sus redes y medios. <span class="opc">OPCIONAL</span>
+        <details><summary>Leer</summary><span id="textoR"></span></details>
+      </span>
+    </label>
+
+    <button class="boton naranja" id="enviar" type="submit" style="margin-top:8px">Obtener mi código</button>
+  </form>
+
+  <p class="pie">Iglesia Vertical Barranquilla · Navidad 2026</p>
+</main>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  let guardado = null;
+  try { guardado = localStorage.getItem('ivb_familia'); } catch (e) {}
+  if (guardado) {
+    $('yaRegistrado').classList.remove('oculto');
+    $('verMiFoto').href = '/f/' + guardado;
+  }
+
+  fetch('/api/autorizacion').then((r) => r.json()).then((a) => {
+    $('textoT').textContent = a.tratamiento;
+    $('textoR').textContent = a.redes;
+  });
+
+  // Abrir "Leer autorización" sin marcar/desmarcar la casilla
+  document.querySelectorAll('.check details').forEach((d) => {
+    d.addEventListener('click', (e) => {
+      e.preventDefault();
+      if (e.target.tagName === 'SUMMARY') d.open = !d.open;
+    });
+  });
+
+  const msg = $('mensaje');
+  const contar = () => {
+    const n = Array.from(msg.value).length;
+    $('contador').textContent = n + '/50';
+    $('contador').classList.toggle('limite', n >= 50);
+  };
+  msg.addEventListener('input', contar);
+
+  function error(t) {
+    $('error').textContent = t;
+    $('error').style.display = t ? 'block' : 'none';
+    if (t) $('error').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  $('form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    error('');
+    const datos = {
+      nombre: $('nombre').value.trim(),
+      correo: $('correo').value.trim(),
+      mensaje: msg.value.trim(),
+      acepta_tratamiento: $('aceptaT').checked,
+      acepta_redes: $('aceptaR').checked,
+    };
+    if (datos.nombre.length < 3) return error('Escribe el nombre de quien autoriza.');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(datos.correo)) return error('Revisa el correo electrónico.');
+    if (!datos.acepta_tratamiento) return error('Para recibir tu foto debes aceptar la autorización.');
+    $('enviar').disabled = true;
+    $('enviar').textContent = 'Un momento…';
+    try {
+      const r = await fetch('/api/registro', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(datos) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || 'Intenta de nuevo.');
+      try { localStorage.setItem('ivb_familia', j.token); } catch (e) {}
+      location.href = '/f/' + j.token;
+    } catch (e) {
+      error(e.message === 'Failed to fetch' ? 'Parece que no hay conexión. Intenta de nuevo.' : e.message);
+      $('enviar').disabled = false;
+      $('enviar').textContent = 'Obtener mi código';
+    }
+  });
+})();
+</script>
+</body>
+</html>

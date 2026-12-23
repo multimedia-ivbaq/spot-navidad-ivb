@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Estación de fotos · Spot navideño IVB</title>
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="/estilos.css">
+<style>
+  html,body{background:#ECE4D6;min-height:100%}
+  .rejilla{display:grid;grid-template-columns:1.35fr 1fr;gap:20px;max-width:1400px;margin:0 auto;padding:20px}
+  @media (max-width:900px){.rejilla{grid-template-columns:1fr}}
+  .barra{display:flex;justify-content:space-between;align-items:center;max-width:1400px;margin:0 auto;padding:16px 20px 0}
+  .barra h1{font-size:24px;margin:0}
+  .chips{display:flex;gap:8px;flex-wrap:wrap}
+  .chip{background:#fff;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:600}
+  .chip.ok{color:var(--verde)} .chip.mal{color:var(--rojo)}
+  .activa{border-radius:20px;padding:26px;background:#fff;border:4px solid transparent;transition:border-color .2s}
+  .activa.on{border-color:var(--verde)}
+  .activa.off{border-color:#cbbfa9;border-style:dashed}
+  .estadoTxt{font-size:13px;font-weight:800;letter-spacing:.14em;text-transform:uppercase}
+  .on .estadoTxt{color:var(--verde)} .off .estadoTxt{color:var(--gris)}
+  .nombreActiva{font-family:var(--serif);font-size:44px;font-weight:700;line-height:1.1;margin:8px 0 6px}
+  .meta{color:var(--gris);font-size:15px}
+  .alerta{background:var(--rojo);color:#fff;border-radius:16px;padding:18px 20px;font-size:20px;font-weight:700;margin:0 0 16px;animation:parpadeo 1s infinite}
+  @keyframes parpadeo{50%{opacity:.75}}
+  .alertaMsg{background:#fbe4df;color:#8e2a1c;border-radius:10px;padding:8px 12px;font-size:14px;font-weight:600;margin:8px 0 0}
+  .preview{font-family:Georgia,serif;font-style:italic;font-size:20px;background:var(--crema);border-radius:10px;padding:10px 14px;margin:8px 0 0;min-height:22px}
+  .fila{display:flex;gap:10px;margin-top:12px}
+  .fila .boton{width:auto;flex:1;padding:12px;font-size:15px}
+  .lector{display:flex;align-items:center;gap:10px;margin:0 0 12px}
+  .luz{width:12px;height:12px;border-radius:50%;background:#bbb}
+  .luz.lista{background:var(--verde);box-shadow:0 0 0 4px rgba(46,125,79,.18)}
+  #scan{font-family:ui-monospace,Consolas,monospace;letter-spacing:.1em}
+  .lista{max-height:320px;overflow:auto;margin-top:10px}
+  .item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;cursor:pointer}
+  .item:hover{background:var(--crema)}
+  .item small{color:var(--gris)}
+  .tira{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:10px}
+  .tira figure{margin:0;position:relative}
+  .tira img{width:100%;border-radius:8px;display:block}
+  .tira figcaption{font-size:11px;color:var(--gris);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:3px}
+  .tira button{position:absolute;top:4px;right:4px;border:0;border-radius:6px;background:rgba(0,0,0,.65);color:#fff;font-size:11px;padding:3px 6px;cursor:pointer}
+  .flash{position:fixed;inset:0;pointer-events:none;background:rgba(46,125,79,.25);opacity:0;transition:opacity .4s}
+  .flash.ver{opacity:1;transition:none}
+  #camara{position:fixed;inset:0;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:center;flex-direction:column;gap:14px;z-index:9}
+  #camara video{max-width:90vw;max-height:70vh;border-radius:14px}
+  .login{max-width:420px;margin:80px auto}
+  kbd{background:#fff;border:1px solid #ccc;border-bottom-width:2px;border-radius:5px;padding:0 5px;font-size:12px}
+</style>
+</head>
+<body>
+<div id="pantallaLogin" class="login tarjeta oculto">
+  <h2>Estación de fotos</h2>
+  <p class="ayuda" style="margin-bottom:12px">Escribe la clave de la estación.</p>
+  <input id="clave" type="text" autocomplete="off">
+  <button class="boton" id="entrar" style="margin-top:12px">Entrar</button>
+  <div id="errLogin" class="error" style="margin-top:12px"></div>
+</div>
+
+<div id="app" class="oculto">
+  <div class="barra">
+    <h1>📸 Estación · Spot navideño</h1>
+    <div class="chips">
+      <span class="chip" id="chipTotales">—</span>
+      <span class="chip" id="chipCorreo">—</span>
+      <span class="chip" id="chipRed">—</span>
+    </div>
+  </div>
+
+  <div class="rejilla">
+    <section>
+      <div id="alertaSinFamilia" class="alerta oculto">⚠️ Llegó una foto pero NO hay familia activa. Escanea el código de la familia: la foto se asignará sola.</div>
+
+      <div id="activa" class="activa off">
+        <div class="estadoTxt" id="estadoTxt">Sin familia activa</div>
+        <div class="nombreActiva" id="nombreActiva">Escanea el código de la siguiente familia</div>
+        <div class="meta" id="metaActiva">Las fotos que exportes se asignarán a la familia que escanees.</div>
+
+        <div id="bloqueMensaje" class="oculto" style="margin-top:18px">
+          <label class="campo" for="mensaje">Mensaje de la familia <span class="contador" id="contador"></span></label>
+          <input id="mensaje" type="text" maxlength="50">
+          <div class="ayuda">Así saldrá impreso en el marco:</div>
+          <div class="preview" id="preview"></div>
+          <div id="alertaMsg" class="alertaMsg oculto">Revisa este mensaje antes de exportar: podría contener una palabra inapropiada.</div>
+          <div class="fila">
+            <button class="boton secundario" id="guardarMsg">Guardar mensaje</button>
+            <button class="boton secundario" id="borrarMsg">Quitar mensaje</button>
+            <button class="boton" id="terminar">Terminar familia <kbd style="color:#000">Esc</kbd></button>
+          </div>
+        </div>
+      </div>
+
+      <div class="tarjeta" style="margin-top:20px">
+        <h2>Últimas fotos enviadas</h2>
+        <div class="tira" id="tira"></div>
+      </div>
+    </section>
+
+    <section>
+      <div class="tarjeta">
+        <h2>Escanear familia</h2>
+        <div class="lector"><span class="luz" id="luz"></span><span id="luzTxt" class="meta">Haz clic aquí para activar el lector</span></div>
+        <input id="scan" type="text" autocomplete="off" placeholder="Código de la familia">
+        <div id="errScan" class="error" style="margin-top:10px"></div>
+        <div class="fila"><button class="boton secundario" id="abrirCamara">Escanear con la cámara del portátil</button></div>
+      </div>
+
+      <div class="tarjeta" style="margin-top:20px">
+        <h2>Buscar familia</h2>
+        <p class="ayuda" style="margin:0 0 8px">Si el celular de la familia no tiene batería o no cargó, búscala por nombre o correo.</p>
+        <input id="buscar" type="text" placeholder="Nombre o correo">
+        <div class="lista" id="lista"></div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<div id="camara" class="oculto">
+  <video id="video" playsinline muted></video>
+  <button class="boton secundario" id="cerrarCamara" style="width:auto;background:#fff">Cerrar cámara</button>
+</div>
+<div class="flash" id="flash"></div>
+
+<script src="/vendor/jsQR.js" defer></script>
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  let clave = '';
+  try { clave = localStorage.getItem('ivb_clave') || ''; } catch (e) {}
+  let editando = false;
+  let activaId = null;
+
+  async function api(ruta, opciones = {}) {
+    opciones.headers = Object.assign({ 'x-clave': clave }, opciones.headers || {});
+    const r = await fetch('/api/estacion' + ruta, opciones);
+    if (r.status === 401) { mostrarLogin('Clave incorrecta.'); throw new Error('clave'); }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'Error');
+    return j;
+  }
+
+  function mostrarLogin(err) {
+    $('app').classList.add('oculto');
+    $('pantallaLogin').classList.remove('oculto');
+    $('errLogin').textContent = err || '';
+    $('errLogin').style.display = err ? 'block' : 'none';
+    $('clave').focus();
+  }
+  $('entrar').onclick = () => {
+    clave = $('clave').value.trim();
+    try { localStorage.setItem('ivb_clave', clave); } catch (e) {}
+    iniciar();
+  };
+  $('clave').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('entrar').click(); });
+
+  // --- sonido y destello de confirmación ---
+  let audio;
+  function pitido(ok = true) {
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      const o = audio.createOscillator(), g = audio.createGain();
+      o.frequency.value = ok ? 880 : 220; o.connect(g); g.connect(audio.destination);
+      g.gain.setValueAtTime(0.15, audio.currentTime); g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + (ok ? 0.18 : 0.5));
+      o.start(); o.stop(audio.currentTime + (ok ? 0.2 : 0.5));
+    } catch (e) {}
+  }
+  function destello() { const f = $('flash'); f.classList.add('ver'); setTimeout(() => f.classList.remove('ver'), 60); }
+
+  // --- lector ---
+  const scan = $('scan');
+  function luz() {
+    const lista = document.activeElement === scan;
+    $('luz').classList.toggle('lista', lista);
+    $('luzTxt').textContent = lista ? 'Lector listo: escanea el código' : 'Haz clic aquí para activar el lector';
+  }
+  scan.addEventListener('focus', luz); scan.addEventListener('blur', luz);
+  $('luzTxt').onclick = () => scan.focus();
+  document.addEventListener('click', (e) => {
+    if (!['INPUT', 'TEXTAREA', 'BUTTON'].includes(e.target.tagName) && !e.target.closest('.item')) scan.focus();
+  });
+  scan.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); const v = scan.value; scan.value = ''; if (v.trim()) activar({ leido: v }); }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && activaId) terminar();
+  });
+
+  async function activar(cuerpo) {
+    $('errScan').style.display = 'none';
+    try {
+      const j = await api('/activar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) });
+      pitido(true); destello();
+      editando = false;
+      await refrescar();
+      scan.focus();
+      return j;
+    } catch (e) {
+      if (e.message === 'clave') return;
+      pitido(false);
+      $('errScan').textContent = e.message; $('errScan').style.display = 'block';
+    }
+  }
+  async function terminar() { await api('/terminar', { method: 'POST' }); activaId = null; refrescar(); scan.focus(); }
+  $('terminar').onclick = terminar;
+
+  // --- mensaje ---
+  const msg = $('mensaje');
+  msg.addEventListener('focus', () => { editando = true; });
+  msg.addEventListener('input', () => { $('contador').textContent = Array.from(msg.value).length + '/50'; $('preview').textContent = msg.value; });
+  async function guardarMensaje(valor) {
+    await api('/mensaje', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mensaje: valor }) });
+    editando = false; refrescar(); scan.focus();
+  }
+  $('guardarMsg').onclick = () => guardarMensaje(msg.value);
+  $('borrarMsg').onclick = () => { msg.value = ''; guardarMensaje(''); };
+  msg.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('guardarMsg').click(); } });
+
+  // --- estado ---
+  async function refrescar() {
+    let s;
+    try { s = await api('/estado'); $('chipRed').textContent = '● En línea'; $('chipRed').className = 'chip ok'; }
+    catch (e) { if (e.message !== 'clave') { $('chipRed').textContent = '● Sin conexión'; $('chipRed').className = 'chip mal'; } return; }
+    $('chipTotales').textContent = s.totales.familias + ' familias · ' + s.totales.fotos + ' fotos';
+    $('chipCorreo').textContent = s.correo_configurado ? '✉️ Correo activo' : '✉️ Correo SIMULADO';
+    $('chipCorreo').className = 'chip ' + (s.correo_configurado ? 'ok' : 'mal');
+    $('alertaSinFamilia').classList.toggle('oculto', !s.foto_sin_familia || !!s.activa);
+
+    const a = s.activa;
+    activaId = a ? a.id : null;
+    $('activa').className = 'activa ' + (a ? 'on' : 'off');
+    $('bloqueMensaje').classList.toggle('oculto', !a);
+    if (a) {
+      $('estadoTxt').textContent = 'Familia activa · las fotos van para:';
+      $('nombreActiva').textContent = a.nombre;
+      $('metaActiva').textContent = a.fotos + (a.fotos === 1 ? ' foto enviada' : ' fotos enviadas') +
+        (a.acepta_redes ? ' · ✅ autoriza redes' : ' · 🚫 NO autoriza redes') +
+        ' · se libera sola tras ' + s.expira_min + ' min sin actividad';
+      if (!editando) {
+        msg.value = a.mensaje || '';
+        $('contador').textContent = Array.from(msg.value).length + '/50';
+        $('preview').textContent = a.mensaje_en_foto || '(sin mensaje)';
+      }
+      $('alertaMsg').classList.toggle('oculto', !a.alerta_mensaje);
+    } else {
+      $('estadoTxt').textContent = 'Sin familia activa';
+      $('nombreActiva').textContent = 'Escanea el código de la siguiente familia';
+      $('metaActiva').textContent = 'Las fotos que exportes se asignarán a la familia que escanees.';
+    }
+
+    const tira = $('tira');
+    const firma = s.recientes.map((r) => r.token).join(',');
+    if (tira.dataset.firma !== firma) {
+      tira.dataset.firma = firma;
+      tira.innerHTML = '';
+      s.recientes.forEach((r) => {
+        const fig = document.createElement('figure');
+        fig.innerHTML = '<img src="' + r.mini + '" alt=""><figcaption></figcaption><button type="button">Quitar</button>';
+        fig.querySelector('figcaption').textContent = r.nombre || '—';
+        fig.querySelector('button').onclick = async () => {
+          if (!confirmarQuitar(r.nombre)) return;
+          await api('/foto/' + r.token, { method: 'DELETE' }); refrescar();
+        };
+        tira.appendChild(fig);
+      });
+    }
+  }
+  // Confirmación en la propia página (sin diálogos del navegador)
+  let pendienteQuitar = null;
+  function confirmarQuitar(nombre) {
+    const ahora = Date.now();
+    if (pendienteQuitar && ahora - pendienteQuitar < 3000) { pendienteQuitar = null; return true; }
+    pendienteQuitar = ahora;
+    $('errScan').textContent = 'Para quitar la foto de ' + (nombre || 'la familia') + ', haz clic otra vez en "Quitar" (3 s).';
+    $('errScan').style.display = 'block';
+    setTimeout(() => { $('errScan').style.display = 'none'; }, 3000);
+    return false;
+  }
+
+  // --- búsqueda ---
+  let tBuscar;
+  $('buscar').addEventListener('input', () => { clearTimeout(tBuscar); tBuscar = setTimeout(buscar, 250); });
+  async function buscar() {
+    const lista = await api('/familias?buscar=' + encodeURIComponent($('buscar').value.trim()));
+    $('lista').innerHTML = '';
+    lista.forEach((f) => {
+      const d = document.createElement('div');
+      d.className = 'item';
+      d.innerHTML = '<div><b></b><br><small></small></div><small></small>';
+      d.querySelector('b').textContent = f.nombre;
+      d.querySelectorAll('small')[0].textContent = f.correo;
+      d.querySelectorAll('small')[1].textContent = f.fotos + ' foto(s) · activar';
+      d.onclick = () => activar({ id: f.id });
+      $('lista').appendChild(d);
+    });
+  }
+
+  // --- cámara del portátil (respaldo del lector) ---
+  let flujo, bucle;
+  $('abrirCamara').onclick = async () => {
+    if (!window.jsQR) { $('errScan').textContent = 'No cargó el lector por cámara (revisa internet).'; $('errScan').style.display = 'block'; return; }
+    try {
+      flujo = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 } });
+    } catch (e) { $('errScan').textContent = 'No se pudo abrir la cámara.'; $('errScan').style.display = 'block'; return; }
+    const v = $('video'); v.srcObject = flujo; await v.play();
+    $('camara').classList.remove('oculto');
+    const c = document.createElement('canvas'); const ctx = c.getContext('2d', { willReadFrequently: true });
+    bucle = setInterval(() => {
+      if (!v.videoWidth) return;
+      c.width = v.videoWidth; c.height = v.videoHeight; ctx.drawImage(v, 0, 0);
+      const r = jsQR(ctx.getImageData(0, 0, c.width, c.height).data, c.width, c.height);
+      if (r && r.data) { cerrarCamara(); activar({ leido: r.data }); }
+    }, 200);
+  };
+  function cerrarCamara() {
+    clearInterval(bucle);
+    if (flujo) flujo.getTracks().forEach((t) => t.stop());
+    $('camara').classList.add('oculto'); scan.focus();
+  }
+  $('cerrarCamara').onclick = cerrarCamara;
+
+  async function iniciar() {
+    try { await api('/estado'); } catch (e) { return; }
+    $('pantallaLogin').classList.add('oculto');
+    $('app').classList.remove('oculto');
+    refrescar(); buscar();
+    setInterval(refrescar, 1500);
+    setInterval(() => { if (document.activeElement !== $('buscar')) buscar(); }, 10000);
+    scan.focus();
+  }
+  iniciar();
+})();
+</script>
+</body>
+</html>

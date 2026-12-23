@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Mi foto navideña · Iglesia Vertical Barranquilla</title>
+<meta name="theme-color" content="#F4EEE3">
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="/estilos.css">
+<style>
+  .qr{background:#fff;border-radius:18px;padding:18px;text-align:center}
+  .qr svg{width:100%;max-width:300px;height:auto;display:block;margin:0 auto}
+  .codigo{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:22px;letter-spacing:.2em;font-weight:700;margin:10px 0 0}
+  .esperando{display:flex;align-items:center;gap:10px;justify-content:center;font-size:15px;color:var(--gris);margin:16px 0 0}
+  .punto{width:10px;height:10px;border-radius:50%;background:var(--naranja);animation:latir 1.4s infinite}
+  @keyframes latir{0%,100%{opacity:.25;transform:scale(.8)}50%{opacity:1;transform:scale(1.1)}}
+  .foto{background:#fff;border-radius:18px;padding:12px;margin:0 0 18px;box-shadow:0 8px 24px rgba(60,40,10,.08)}
+  .foto img{width:100%;height:auto;display:block;border-radius:10px}
+  .acciones{display:flex;gap:10px;margin-top:12px}
+  .acciones .boton{padding:14px 10px;font-size:16px}
+  .nueva{animation:aparecer .6s ease-out}
+  @keyframes aparecer{from{opacity:0;transform:translateY(12px) scale(.98)}to{opacity:1;transform:none}}
+</style>
+</head>
+<body>
+<main class="envoltura">
+  <p class="antetitulo">Navidad 2026 · Iglesia Vertical</p>
+  <h1 id="saludo">Tu foto navideña</h1>
+  <div id="error" class="error"></div>
+
+  <section id="bloqueFotos" class="oculto">
+    <p class="lead" id="textoFotos">¡Ya está lista! Descárgala o guárdala en tu galería.</p>
+    <div id="fotos"></div>
+    <p class="ayuda" style="text-align:center;margin-bottom:24px">Descárgala antes del 20 de enero de 2027. En iPhone también puedes mantener presionada la foto y elegir <b>Guardar en Fotos</b>.</p>
+  </section>
+
+  <section id="bloqueQR">
+    <p class="lead" id="textoQR">Muestra este código al fotógrafo cuando sea tu turno.</p>
+    <div class="qr tarjeta">
+      <div id="qr"></div>
+      <div class="codigo" id="codigo"></div>
+      <div class="esperando" id="esperando"><span class="punto"></span><span>Tu foto aparecerá aquí sola</span></div>
+    </div>
+    <div class="aviso" style="margin-top:18px">
+      Puedes dejar esta página abierta o cerrarla: también te enviaremos el enlace a tu correo.
+    </div>
+  </section>
+
+  <a class="boton secundario" href="/" style="margin-top:8px" id="otra">Registrar otra familia</a>
+  <p class="pie">Iglesia Vertical Barranquilla · Navidad 2026</p>
+</main>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const token = location.pathname.split('/').pop().toUpperCase();
+  try { localStorage.setItem('ivb_familia', token); } catch (e) {}
+  let conocidas = -1;
+  let qrPuesto = false;
+
+  async function compartir(url, n) {
+    try {
+      const blob = await (await fetch(url)).blob();
+      const archivo = new File([blob], 'Navidad-IVB-2026-' + n + '.jpg', { type: 'image/jpeg' });
+      if (navigator.canShare && navigator.canShare({ files: [archivo] })) {
+        await navigator.share({ files: [archivo], title: 'Mi foto navideña · IVB' });
+        return;
+      }
+    } catch (e) { if (e.name === 'AbortError') return; }
+    location.href = url + '?dl=' + n;
+  }
+
+  function pintarFotos(fotos) {
+    const cont = $('fotos');
+    const puedeCompartir = !!(navigator.canShare);
+    for (let i = cont.children.length; i < fotos.length; i++) {
+      const f = fotos[i];
+      const div = document.createElement('div');
+      div.className = 'foto' + (conocidas >= 0 ? ' nueva' : '');
+      div.innerHTML =
+        '<img alt="Foto navideña ' + (i + 1) + '" src="' + f.url + '">' +
+        '<div class="acciones">' +
+        '<a class="boton" href="' + f.descargar + '">Descargar</a>' +
+        (puedeCompartir ? '<button class="boton secundario" type="button">Guardar / compartir</button>' : '') +
+        '</div>';
+      const b = div.querySelector('button');
+      if (b) b.addEventListener('click', () => compartir(f.url, i + 1));
+      cont.prepend(div);
+    }
+  }
+
+  async function cargar() {
+    try {
+      const r = await fetch('/api/f/' + token, { cache: 'no-store' });
+      if (r.status === 404) {
+        $('error').textContent = 'No encontramos este registro. Vuelve a llenar el formulario.';
+        $('error').style.display = 'block';
+        $('bloqueQR').classList.add('oculto');
+        try { localStorage.removeItem('ivb_familia'); } catch (e) {}
+        return;
+      }
+      const j = await r.json();
+      $('saludo').textContent = 'Hola, ' + j.nombre;
+      if (!qrPuesto) { $('qr').innerHTML = j.qr; $('codigo').textContent = j.codigo; qrPuesto = true; }
+      if (j.fotos.length) {
+        $('bloqueFotos').classList.remove('oculto');
+        $('textoFotos').textContent = j.fotos.length === 1
+          ? '¡Ya está lista! Descárgala o guárdala en tu galería.'
+          : '¡Tienes ' + j.fotos.length + ' fotos! Descárgalas o guárdalas en tu galería.';
+        $('textoQR').textContent = '¿Quieren otra foto? Muestra de nuevo este código al fotógrafo.';
+        $('esperando').classList.add('oculto');
+        if (conocidas >= 0 && j.fotos.length > conocidas && navigator.vibrate) navigator.vibrate([120, 60, 120]);
+        pintarFotos(j.fotos);
+        // el QR pasa abajo, las fotos quedan arriba
+        $('bloqueQR').before($('bloqueFotos'));
+      }
+      conocidas = j.fotos.length;
+    } catch (e) { /* sin conexión: se reintenta */ }
+  }
+
+  cargar();
+  setInterval(() => { if (!document.hidden) cargar(); }, 4000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) cargar(); });
+})();
+</script>
+</body>
+</html>

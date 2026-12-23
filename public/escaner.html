@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Escáner · Spot navideño IVB</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#1A1A1A">
+<link rel="stylesheet" href="/estilos.css">
+<style>
+  html,body{background:#111;color:#fff;height:100%}
+  .cont{display:flex;flex-direction:column;height:100%;padding:14px;gap:12px;max-width:560px;margin:0 auto}
+  .visor{position:relative;flex:1;border-radius:18px;overflow:hidden;background:#000;min-height:300px}
+  video{width:100%;height:100%;object-fit:cover;display:block}
+  .mira{position:absolute;inset:18% 12%;border:3px solid rgba(255,255,255,.85);border-radius:18px;box-shadow:0 0 0 2000px rgba(0,0,0,.35)}
+  .estado{border-radius:16px;padding:16px;font-size:18px;font-weight:700;text-align:center;background:#2a2a2a}
+  .estado.ok{background:var(--verde)} .estado.mal{background:var(--rojo)}
+  .estado small{display:block;font-weight:500;font-size:14px;opacity:.85;margin-top:4px}
+  .login{background:#fff;color:var(--negro);border-radius:18px;padding:20px;margin:auto 0}
+</style>
+</head>
+<body>
+<div class="cont">
+  <div id="login" class="login oculto">
+    <h2>Escáner de la estación</h2>
+    <p class="ayuda" style="margin-bottom:10px">Escribe la clave de la estación.</p>
+    <input id="clave" type="text" autocomplete="off">
+    <button class="boton" id="entrar" style="margin-top:12px">Entrar</button>
+    <div id="errLogin" class="error" style="margin-top:10px"></div>
+  </div>
+
+  <div id="app" class="oculto" style="display:contents">
+    <div class="visor"><video id="video" playsinline muted></video><div class="mira"></div></div>
+    <div class="estado" id="estado">Toca "Iniciar" para abrir la cámara</div>
+    <button class="boton naranja" id="iniciar">Iniciar escáner</button>
+  </div>
+</div>
+<script src="/vendor/jsQR.js"></script>
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  let clave = '';
+  try { clave = localStorage.getItem('ivb_clave') || ''; } catch (e) {}
+  let ultimo = '', ultimoT = 0, ocupado = false, audio;
+
+  function pitido(ok) {
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      const o = audio.createOscillator(), g = audio.createGain();
+      o.frequency.value = ok ? 880 : 220; o.connect(g); g.connect(audio.destination);
+      g.gain.setValueAtTime(0.2, audio.currentTime); g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.3);
+      o.start(); o.stop(audio.currentTime + 0.3);
+    } catch (e) {}
+    if (navigator.vibrate) navigator.vibrate(ok ? 120 : [80, 60, 80]);
+  }
+  function estado(txt, sub, clase) {
+    $('estado').className = 'estado ' + (clase || '');
+    $('estado').innerHTML = '';
+    $('estado').append(txt);
+    if (sub) { const s = document.createElement('small'); s.textContent = sub; $('estado').append(s); }
+  }
+
+  async function api(ruta, cuerpo) {
+    const r = await fetch('/api/estacion' + ruta, { method: cuerpo ? 'POST' : 'GET', headers: { 'x-clave': clave, 'Content-Type': 'application/json' }, body: cuerpo ? JSON.stringify(cuerpo) : undefined });
+    if (r.status === 401) { mostrarLogin('Clave incorrecta.'); throw new Error('clave'); }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'Error');
+    return j;
+  }
+  function mostrarLogin(err) {
+    $('app').classList.add('oculto'); $('login').classList.remove('oculto');
+    $('errLogin').textContent = err || ''; $('errLogin').style.display = err ? 'block' : 'none';
+  }
+  $('entrar').onclick = async () => {
+    clave = $('clave').value.trim();
+    try { localStorage.setItem('ivb_clave', clave); } catch (e) {}
+    try { await api('/estado'); $('login').classList.add('oculto'); $('app').classList.remove('oculto'); } catch (e) {}
+  };
+
+  async function leido(texto) {
+    const ahora = Date.now();
+    if (ocupado || (texto === ultimo && ahora - ultimoT < 4000)) return; // evita leer el mismo QR dos veces seguidas
+    ultimo = texto; ultimoT = ahora; ocupado = true;
+    try {
+      const j = await api('/activar', { leido: texto });
+      pitido(true);
+      estado('✅ ' + j.nombre, 'Familia activa. Ya puedes tomar las fotos.', 'ok');
+    } catch (e) {
+      if (e.message !== 'clave') { pitido(false); estado('❌ ' + e.message, 'Intenta de nuevo o busca la familia en la estación.', 'mal'); }
+    }
+    setTimeout(() => { ocupado = false; }, 1200);
+  }
+
+  $('iniciar').onclick = async () => {
+    try {
+      const flujo = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+      const v = $('video'); v.srcObject = flujo; await v.play();
+      $('iniciar').classList.add('oculto');
+      estado('Apunta al código QR de la familia', 'Pide que suban el brillo del celular');
+      pitido(true); // desbloquea el sonido en iPhone
+      const c = document.createElement('canvas'), ctx = c.getContext('2d', { willReadFrequently: true });
+      setInterval(() => {
+        if (!v.videoWidth || ocupado) return;
+        const w = 640, h = Math.round(v.videoHeight * 640 / v.videoWidth);
+        c.width = w; c.height = h; ctx.drawImage(v, 0, 0, w, h);
+        const r = jsQR(ctx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: 'dontInvert' });
+        if (r && r.data) leido(r.data);
+      }, 180);
+    } catch (e) {
+      estado('No se pudo abrir la cámara', 'Revisa los permisos de cámara del navegador.', 'mal');
+    }
+  };
+
+  api('/estado').then(() => $('app').classList.remove('oculto')).catch(() => {});
+})();
+</script>
+</body>
+</html>
