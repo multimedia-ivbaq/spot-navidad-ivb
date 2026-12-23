@@ -1,0 +1,28 @@
+databases:
+  - name: spot-navidad-ivb-db
+    plan: free
+    region: virginia
+    postgresMajorVersion: "16"
+
+services:
+  - type: web
+    name: spot-navidad-ivb
+    runtime: node
+    plan: free
+    region: virginia
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: spot-navidad-ivb-db
+          property: connectionString
+      - key: CLAVE_ESTACION
+        generateValue: true
+      - key: SMTP_USER
+        value: multimedia@iglesiaverticalbarranquilla.com
+      - key: SMTP_PASS
+        sync: false

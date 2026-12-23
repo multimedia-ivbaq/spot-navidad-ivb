@@ -18,7 +18,7 @@ Flujo: la familia llena el formulario en su celular → recibe un QR personal �
 | `SMTP_PASS` | Contraseña de aplicación de Google de esa cuenta (16 letras). Sin ella, el correo queda "simulado". |
 | `CORREO_ESPERA_SEG` | Segundos sin fotos nuevas antes de enviar el correo (60) |
 | `FAMILIA_ACTIVA_MIN` | Minutos sin actividad para liberar la familia activa (5) |
-| `CONSERVAR_HASTA` | Fecha que aparece en la autorización (31 de enero de 2027) |
+| `CONSERVAR_HASTA` | Fecha que aparece en la autorización (20 de enero de 2027) |
 
 ## Cambiar el marco
 1. Exporta el marco de Illustrator como **PNG transparente** y reemplaza `assets/marco.png`.
