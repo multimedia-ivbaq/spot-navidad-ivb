@@ -1,0 +1,23 @@
+{
+  "nombre": "horizontal 5:4",
+  "ancho": 3000,
+  "alto": 2400,
+  "foto": {
+    "x": 360,
+    "y": 120,
+    "w": 2280,
+    "h": 1824
+  },
+  "texto": {
+    "x": 496,
+    "w": 2006,
+    "y": 2171,
+    "h": 136,
+    "tamano_max": 68,
+    "tamano_min": 36,
+    "color": "#ECDFC8",
+    "max_lineas": 2,
+    "fuente": "mensaje-cardo.ttf"
+  },
+  "calidad_jpg": 86
+}
