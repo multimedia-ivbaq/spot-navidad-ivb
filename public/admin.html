@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Administrar fotos · Spot Navidad IVB</title>
+<link rel="stylesheet" href="/estilos.css">
+<style>
+  .ancha{max-width:1200px;margin:0 auto;padding:24px 18px 60px}
+  .barra{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 18px}
+  .barra input[type=text]{flex:1;min-width:220px;font-size:15px;padding:10px 12px}
+  .barra .boton{width:auto;padding:10px 16px;font-size:14px}
+  .resumen{font-size:14px;color:var(--gris);margin:0 0 14px}
+  .filtros{display:flex;gap:6px;flex-wrap:wrap}
+  .filtros button{border:1.5px solid #d8cdbb;background:#fffdf9;border-radius:999px;padding:6px 12px;font:inherit;font-size:13px;cursor:pointer}
+  .filtros button.on{background:var(--negro);color:#fff;border-color:var(--negro)}
+  .fam{background:#fff;border-radius:16px;padding:16px;margin:0 0 14px;box-shadow:0 1px 0 rgba(0,0,0,.04),0 6px 18px rgba(60,40,10,.05)}
+  .fam.sin{border-left:5px solid var(--rojo)}
+  .cab{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;margin:0 0 6px}
+  .cab b{font-size:17px}
+  .meta{font-size:13px;color:var(--gris)}
+  .estado{font-size:12px;font-weight:700;border-radius:6px;padding:2px 7px;background:var(--crema-2)}
+  .estado.ok{background:#dcefe3;color:#1d5c37}
+  .estado.no{background:#fbe4df;color:#8e2a1c}
+  .msg{font-size:13px;color:var(--gris);font-style:italic;margin:0 0 10px}
+  .fotos{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 10px}
+  .foto{width:150px;font-size:12px}
+  .foto img{width:150px;height:188px;object-fit:cover;border-radius:8px;display:block;background:#eee;cursor:zoom-in}
+  .foto select{width:100%;font-size:12px;margin:4px 0 0;padding:4px}
+  .foto .acc{display:flex;justify-content:space-between;margin-top:3px}
+  .foto button,.acciones button{border:0;background:none;color:var(--naranja-osc);font:inherit;font-size:12px;cursor:pointer;padding:2px 0;text-decoration:underline}
+  .acciones{display:flex;flex-wrap:wrap;gap:14px;font-size:13px}
+  .acciones button{font-size:13px}
+  .nota{background:var(--crema-2);border-radius:12px;padding:12px 14px;font-size:13px;line-height:1.5;margin:0 0 16px}
+  #visor{position:fixed;inset:0;background:rgba(0,0,0,.85);display:none;align-items:center;justify-content:center;z-index:9}
+  #visor img{max-width:94vw;max-height:94vh;border-radius:8px}
+  #toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--negro);color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;display:none;z-index:10}
+</style>
+</head>
+<body>
+<div class="ancha">
+  <p class="antetitulo">Spot Navidad IVB · Administración</p>
+  <h1>Fotos entregadas</h1>
+
+  <div id="login" class="tarjeta oculto" style="max-width:420px">
+    <p class="ayuda" style="margin-bottom:12px">Escribe la clave de la estación.</p>
+    <input id="clave" type="text" autocomplete="off">
+    <div id="errLogin" class="error" style="margin-top:12px"></div>
+    <button id="entrar" class="boton" style="margin-top:12px">Entrar</button>
+  </div>
+
+  <div id="app" class="oculto">
+    <div class="nota">
+      <b>Cómo corregir una foto que le llegó a otra familia:</b> la foto ya trae impreso el mensaje de la familia equivocada.
+      Lo mejor es <b>eliminarla</b> de esa familia y, en la familia correcta, usar <b>Subir foto</b> con el archivo exportado de la Acer
+      (<code>C:\Spot Navidad\Exportadas\enviadas</code>); así sale con su propio mensaje. "Mover a…" solo conviene si las dos familias tienen el mismo mensaje.
+      Los correos los envía el subidor de la Acer: debe estar abierto para que salgan.
+    </div>
+    <div class="barra">
+      <input id="buscar" type="text" placeholder="Buscar por nombre, correo o número de familia">
+      <a id="zip" class="boton" href="#">Descargar todo (ZIP)</a>
+      <button id="recargar" class="boton secundario">Actualizar</button>
+    </div>
+    <div class="barra">
+      <div class="filtros" id="filtros">
+        <button data-f="todas" class="on">Todas</button>
+        <button data-f="sin">Sin fotos</button>
+        <button data-f="con">Con fotos</button>
+        <button data-f="muchas">Con 4 o más</button>
+      </div>
+      <div class="filtros">
+        <button data-o="registro" class="on">Orden: registro</button>
+        <button data-o="foto">Orden: hora de foto</button>
+      </div>
+    </div>
+    <p class="resumen" id="resumen"></p>
+    <div id="lista"></div>
+  </div>
+</div>
+<div id="visor"><img alt=""></div>
+<div id="toast"></div>
+<input id="archivo" type="file" accept="image/jpeg" multiple class="oculto">
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  let clave = '';
+  try { clave = localStorage.getItem('ivb_clave') || ''; } catch (e) {}
+  let familias = [], filtro = 'todas', orden = 'registro', subirA = null;
+
+  async function api(ruta, opciones = {}) {
+    opciones.headers = Object.assign({ 'x-clave': clave }, opciones.headers || {});
+    const r = await fetch('/api/estacion' + ruta, opciones);
+    if (r.status === 401) { mostrarLogin('Clave incorrecta.'); throw new Error('clave'); }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || ('Error ' + r.status));
+    return j;
+  }
+  function mostrarLogin(msg) {
+    $('app').classList.add('oculto'); $('login').classList.remove('oculto');
+    $('errLogin').style.display = msg ? 'block' : 'none'; $('errLogin').textContent = msg || '';
+  }
+  function toast(t) { const el = $('toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = 'none', 3500); }
+  const hora = (d) => new Date(d).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit', hour12: true });
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  async function cargar() {
+    familias = await api('/admin/familias');
+    $('zip').href = '/api/estacion/admin/zip?clave=' + encodeURIComponent(clave);
+    pintar();
+  }
+
+  function pintar() {
+    const b = $('buscar').value.trim().toLowerCase();
+    let lista = familias.filter((f) => {
+      if (filtro === 'sin' && f.fotos.length) return false;
+      if (filtro === 'con' && !f.fotos.length) return false;
+      if (filtro === 'muchas' && f.fotos.length < 4) return false;
+      if (!b) return true;
+      return f.nombre.toLowerCase().includes(b) || f.correo.toLowerCase().includes(b) || String(f.id) === b.replace('#', '');
+    });
+    const primeraFoto = (f) => f.fotos.length ? new Date(f.fotos[0].creada).getTime() : Infinity;
+    lista = orden === 'foto' ? lista.sort((a, c) => primeraFoto(a) - primeraFoto(c)) : lista.sort((a, c) => a.id - c.id);
+    const totalFotos = familias.reduce((s, f) => s + f.fotos.length, 0);
+    const sin = familias.filter((f) => !f.fotos.length).length;
+    $('resumen').textContent = `${familias.length} familias registradas · ${totalFotos} fotos · ${sin} familias sin foto · mostrando ${lista.length}`;
+    const opciones = familias.map((f) => `<option value="${f.id}">#${f.id} ${esc(f.nombre)}</option>`).join('');
+    $('lista').innerHTML = lista.map((f) => {
+      const enviado = f.fotos.length && f.fotos_enviadas_correo >= f.fotos.length;
+      const estado = !f.fotos.length ? '<span class="estado no">Sin fotos</span>'
+        : enviado ? `<span class="estado ok">Correo enviado ${f.ultimo_correo ? hora(f.ultimo_correo) : ''}</span>`
+        : '<span class="estado">Correo pendiente</span>';
+      return `<div class="fam ${f.fotos.length ? '' : 'sin'}" data-id="${f.id}">
+        <div class="cab"><b>#${f.id} ${esc(f.nombre)}</b>
+          <span class="meta">${esc(f.correo)}</span>
+          <span class="meta">registro ${hora(f.creada)}</span>
+          ${f.acepta_redes ? '<span class="estado">Autoriza redes</span>' : ''}
+          ${estado}</div>
+        <p class="msg">${f.mensaje ? '“' + esc(f.mensaje) + '”' : 'Sin mensaje (texto predeterminado)'}</p>
+        <div class="fotos">${f.fotos.map((p) => `<div class="foto">
+            <img loading="lazy" src="${p.mini}" data-full="${p.url}" alt="">
+            <div class="meta">${hora(p.creada)}</div>
+            <select data-mover="${p.token}"><option value="">Mover a…</option>${opciones}</select>
+            <div class="acc"><a href="${p.url}" download>Descargar</a><button data-borrar="${p.token}">Eliminar</button></div>
+          </div>`).join('')}</div>
+        <div class="acciones">
+          <button data-subir="${f.id}">Subir foto</button>
+          ${f.fotos.length ? `<button data-reenviar="${f.id}">Reenviar correo</button>` : ''}
+          <button data-correo="${f.id}">Corregir correo</button>
+        </div>
+      </div>`;
+    }).join('') || '<p class="meta">No hay familias con ese filtro.</p>';
+  }
+
+  $('lista').addEventListener('click', async (e) => {
+    const t = e.target;
+    try {
+      if (t.dataset.full) { $('visor').querySelector('img').src = t.dataset.full; $('visor').style.display = 'flex'; return; }
+      if (t.dataset.borrar) {
+        if (!confirm('¿Eliminar esta foto de esta familia? No se puede deshacer.')) return;
+        await api('/foto/' + t.dataset.borrar, { method: 'DELETE' }); toast('Foto eliminada'); return cargar();
+      }
+      if (t.dataset.subir) { subirA = t.dataset.subir; $('archivo').value = ''; $('archivo').click(); return; }
+      if (t.dataset.reenviar) {
+        if (!confirm('¿Reenviar el correo con todas sus fotos? Sale en 1 o 2 minutos si el subidor de la Acer está abierto.')) return;
+        await api('/admin/reenviar/' + t.dataset.reenviar, { method: 'POST' }); toast('Correo en cola'); return cargar();
+      }
+      if (t.dataset.correo) {
+        const fam = familias.find((f) => String(f.id) === t.dataset.correo);
+        const nuevo = prompt('Correo correcto para ' + fam.nombre + ':', fam.correo);
+        if (!nuevo || nuevo.trim() === fam.correo) return;
+        await api('/admin/correo/' + fam.id, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ correo: nuevo.trim() }) });
+        toast(fam.fotos.length ? 'Correo corregido; se le reenvía' : 'Correo corregido'); return cargar();
+      }
+    } catch (err) { if (err.message !== 'clave') alert(err.message); }
+  });
+
+  $('lista').addEventListener('change', async (e) => {
+    const t = e.target;
+    if (!t.dataset.mover || !t.value) return;
+    const dest = familias.find((f) => String(f.id) === t.value);
+    if (!confirm(`¿Mover esta foto a #${dest.id} ${dest.nombre}? Conserva el mensaje impreso de la familia actual. A ${dest.nombre} le llegará el correo.`)) { t.value = ''; return; }
+    try {
+      await api('/admin/mover', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ foto: t.dataset.mover, familia: dest.id }) });
+      toast('Foto movida'); cargar();
+    } catch (err) { if (err.message !== 'clave') alert(err.message); }
+  });
+
+  $('archivo').addEventListener('change', async () => {
+    const archivos = Array.from($('archivo').files);
+    if (!archivos.length || !subirA) return;
+    let ok = 0;
+    for (const a of archivos) {
+      toast(`Subiendo ${ok + 1} de ${archivos.length}…`);
+      try { await api('/admin/subir/' + subirA, { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: a }); ok++; }
+      catch (err) { if (err.message !== 'clave') alert(a.name + ': ' + err.message); }
+    }
+    toast(`${ok} foto(s) agregada(s). El correo sale en 1 o 2 minutos.`);
+    cargar();
+  });
+
+  $('visor').addEventListener('click', () => { $('visor').style.display = 'none'; });
+  $('buscar').addEventListener('input', pintar);
+  $('recargar').addEventListener('click', () => cargar().catch(() => {}));
+  document.querySelectorAll('[data-f]').forEach((b) => b.addEventListener('click', () => {
+    document.querySelectorAll('[data-f]').forEach((x) => x.classList.remove('on')); b.classList.add('on'); filtro = b.dataset.f; pintar();
+  }));
+  document.querySelectorAll('[data-o]').forEach((b) => b.addEventListener('click', () => {
+    document.querySelectorAll('[data-o]').forEach((x) => x.classList.remove('on')); b.classList.add('on'); orden = b.dataset.o; pintar();
+  }));
+  $('entrar').addEventListener('click', () => {
+    clave = $('clave').value.trim();
+    try { localStorage.setItem('ivb_clave', clave); } catch (e) {}
+    $('login').classList.add('oculto'); $('app').classList.remove('oculto');
+    cargar().catch(() => {});
+  });
+  $('clave').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('entrar').click(); });
+
+  if (clave) { $('app').classList.remove('oculto'); cargar().catch(() => {}); } else mostrarLogin();
+})();
+</script>
+</body>
+</html>
