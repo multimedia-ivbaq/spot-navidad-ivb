@@ -48,7 +48,7 @@ function limitar(ip) {
 
 function requiereClave(req, res, next) {
   if (!CLAVE) return next();
-  const c = req.get('x-clave') || '';
+  const c = req.get('x-clave') || String(req.query.clave || '');
   const ok = c.length === CLAVE.length && crypto.timingSafeEqual(Buffer.from(c), Buffer.from(CLAVE));
   if (!ok) return res.status(401).json({ error: 'clave' });
   next();
@@ -246,7 +246,8 @@ est.post('/foto', express.raw({ type: ['image/jpeg', 'image/jpg', 'application/o
 });
 
 est.delete('/foto/:token', async (req, res) => {
-  const r = await q('DELETE FROM fotos WHERE token=$1', [req.params.token]);
+  const r = await q('DELETE FROM fotos WHERE token=$1 RETURNING familia_id', [req.params.token]);
+  if (r.rows[0]) await q(`UPDATE familias SET fotos_enviadas_correo = LEAST(fotos_enviadas_correo, (SELECT COUNT(*) FROM fotos WHERE familia_id=$1)) WHERE id=$1`, [r.rows[0].familia_id]);
   res.json({ ok: r.rowCount > 0 });
 });
 
@@ -300,6 +301,90 @@ est.get('/marco-actual.png', async (req, res) => {
   const { rows } = await q("SELECT datos FROM archivos WHERE nombre='marco.png'");
   if (!rows[0]) return res.status(404).send('sin marco importado');
   res.set('Content-Type', 'image/png').send(rows[0].datos);
+});
+
+// ---------- Administración: galería, ZIP, mover, subir, reenviar ----------
+const archiver = require('archiver');
+const limpiar = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'familia';
+const horaBog = (d) => new Date(d).toLocaleTimeString('es-CO', { timeZone: 'America/Bogota', hour: '2-digit', minute: '2-digit', hour12: false });
+const fechaBog = (d) => new Date(d).toLocaleString('es-CO', { timeZone: 'America/Bogota', hour12: false });
+
+est.get('/admin/familias', async (req, res) => {
+  const fams = (await q(
+    `SELECT id, nombre, correo, mensaje, acepta_redes, creada, fotos_enviadas_correo, ultimo_correo FROM familias ORDER BY id`
+  )).rows;
+  const fotos = (await q(`SELECT token, familia_id, creada FROM fotos ORDER BY id`)).rows;
+  const porFam = new Map();
+  for (const f of fotos) {
+    if (!porFam.has(f.familia_id)) porFam.set(f.familia_id, []);
+    porFam.get(f.familia_id).push({ token: f.token, creada: f.creada, mini: `/p/${f.token}.jpg?mini=1`, url: `/p/${f.token}.jpg` });
+  }
+  res.set('Cache-Control', 'no-store');
+  res.json(fams.map((f) => ({ ...f, fotos: porFam.get(f.id) || [] })));
+});
+
+est.post('/admin/mover', express.json(), async (req, res) => {
+  const { foto, familia } = req.body || {};
+  const ft = (await q('SELECT familia_id FROM fotos WHERE token=$1', [String(foto)])).rows[0];
+  const dest = (await q('SELECT id FROM familias WHERE id=$1', [parseInt(familia, 10)])).rows[0];
+  if (!ft || !dest) return res.status(404).json({ error: 'Foto o familia no encontrada' });
+  await q('UPDATE fotos SET familia_id=$1 WHERE token=$2', [dest.id, String(foto)]);
+  // la familia de origen no debe recibir correo por esta foto; la de destino sí (la cola lo detecta sola)
+  await q(`UPDATE familias SET fotos_enviadas_correo = LEAST(fotos_enviadas_correo, (SELECT COUNT(*) FROM fotos WHERE familia_id=$1)) WHERE id=$1`, [ft.familia_id]);
+  res.json({ ok: true });
+});
+
+est.post('/admin/subir/:familia', express.raw({ type: ['image/jpeg', 'image/jpg', 'application/octet-stream'], limit: '60mb' }), async (req, res) => {
+  try {
+    const fam = (await q('SELECT id, mensaje FROM familias WHERE id=$1', [parseInt(req.params.familia, 10)])).rows[0];
+    if (!fam) return res.status(404).json({ error: 'Familia no encontrada' });
+    if (!req.body || !req.body.length) return res.status(400).json({ error: 'Foto vacía' });
+    const { imagen, miniatura } = await componer(req.body, fam.mensaje);
+    const token = tokenFoto();
+    await q('INSERT INTO fotos(token, familia_id, imagen, miniatura) VALUES($1,$2,$3,$4)', [token, fam.id, imagen, miniatura]);
+    res.json({ ok: true, foto: `/p/${token}.jpg` });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+est.post('/admin/reenviar/:familia', async (req, res) => {
+  const r = await q('UPDATE familias SET fotos_enviadas_correo=0 WHERE id=$1', [parseInt(req.params.familia, 10)]);
+  res.json({ ok: r.rowCount > 0 });
+});
+
+est.post('/admin/correo/:familia', express.json(), async (req, res) => {
+  const correo = String((req.body || {}).correo || '').trim();
+  if (!correoValido(correo)) return res.status(400).json({ error: 'Correo no válido' });
+  await q('UPDATE familias SET correo=$1, fotos_enviadas_correo=0 WHERE id=$2', [correo, parseInt(req.params.familia, 10)]);
+  res.json({ ok: true });
+});
+
+est.get('/admin/zip', async (req, res) => {
+  const fams = (await q(`SELECT id, nombre, correo, mensaje, acepta_redes, creada FROM familias ORDER BY id`)).rows;
+  const fotos = (await q(`SELECT id, token, familia_id, creada FROM fotos ORDER BY id`)).rows;
+  const nombres = new Map(fams.map((f) => [f.id, f]));
+  res.set('Content-Type', 'application/zip');
+  res.set('Content-Disposition', 'attachment; filename="Spot-Navidad-IVB-2026.zip"');
+  const zip = archiver('zip', { store: true });
+  zip.on('error', (e) => { console.error(e); res.destroy(e); });
+  zip.pipe(res);
+  const csv = ['familia_id;nombre;correo;registrada;fotos;acepta_redes;mensaje'];
+  const cuenta = new Map();
+  for (const f of fotos) cuenta.set(f.familia_id, (cuenta.get(f.familia_id) || 0) + 1);
+  const cel = (s) => `"${String(s ?? '').replace(/"/g, '""')}"`;
+  for (const f of fams) csv.push([f.id, cel(f.nombre), cel(f.correo), cel(fechaBog(f.creada)), cuenta.get(f.id) || 0, f.acepta_redes ? 'si' : 'no', cel(f.mensaje)].join(';'));
+  zip.append('\ufeff' + csv.join('\r\n'), { name: 'familias.csv' });
+  const n = new Map();
+  for (const f of fotos) {
+    const fam = nombres.get(f.familia_id) || { id: 0, nombre: 'sin-familia' };
+    const k = (n.get(fam.id) || 0) + 1; n.set(fam.id, k);
+    const img = (await q('SELECT imagen FROM fotos WHERE id=$1', [f.id])).rows[0].imagen;
+    const nombre = `${horaBog(f.creada).replace(':', 'h')}_F${String(fam.id).padStart(3, '0')}_${limpiar(fam.nombre)}_${k}.jpg`;
+    zip.append(img, { name: `fotos/${nombre}`, date: new Date(f.creada) });
+  }
+  await zip.finalize();
 });
 
 app.use('/api/estacion', est);
